@@ -6,7 +6,7 @@ from typing import Callable, Optional, Union, cast
 
 from jinja2 import DictLoader, Environment
 
-one_or_more = Union[str, tuple[str, ...]]  # type: ignore
+one_or_more = Union[str, tuple[str, ...]]
 
 _ENV = Environment(
     trim_blocks=True,

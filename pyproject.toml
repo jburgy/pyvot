@@ -2,16 +2,17 @@
 name = "pyvot"
 version = "0.1.0"
 requires-python = ">=3.12"
-description = ""
-authors = ["Jan Burgy <jburgy@gmail.com>"]
+description = "Easy to use pivot table widget"
+authors = [{ name = "Jan Burgy", email = "jburgy@gmail.com" }]
 readme = "README.md"
 dependencies = [
     "fastapi>=0.115.12",
     "jinja2>=3.1.6",
+    "python-multipart>=0.0.20",
     "uvicorn>=0.34.3",
 ]
 
 [dependency-groups]
 dev = [
-    "mypy>=1.16.1",
+    "ty>=1.5.0",
 ]

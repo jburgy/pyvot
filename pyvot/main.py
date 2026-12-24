@@ -1,20 +1,25 @@
-import uvicorn  # type: ignore
 from sqlite3 import Connection, Row, connect
 from typing import Generator
 
+import uvicorn
 from fastapi import Depends, FastAPI, Form, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from pyvot.olap import pivot_table, table_info
-
 
 app = FastAPI()
 app.mount("/static", StaticFiles(directory="pyvot/static", html=True), name="static")
 templates = Jinja2Templates(
-    directory="pyvot/templates", trim_blocks=True, lstrip_blocks=True
+    env=Environment(
+        loader=FileSystemLoader("pyvot/templates"),
+        autoescape=select_autoescape(),
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
 )
 
 
@@ -40,7 +45,6 @@ def _template_response(
     template_name: str,
 ) -> HTMLResponse:
     context = {
-        "request": request,
         "rows": rows,
         "cols": cols,
         "measures": measures,
@@ -62,7 +66,7 @@ def _template_response(
             )
         ),
     }
-    return templates.TemplateResponse(template_name, context)
+    return templates.TemplateResponse(request, template_name, context)
 
 
 @app.get("/", response_class=HTMLResponse)
