@@ -1,8 +1,80 @@
 /* go for https://i.imgur.com/XLkqfKC.gifv */
 
-fieldset {
+:root {
+    color-scheme: light dark;
+}
+
+body {
+    padding: 1.5rem;
+}
+
+.pivot {
+    display: flex;
+    gap: 1.5rem;
+    align-items: flex-start;
+}
+
+.grid {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+}
+
+/* Style the controls as a card matching the table: same background,
+   radius, header rule and cell padding. */
+.controls fieldset,
+.controls fieldset:hover,
+.controls fieldset:focus-within {
     display: flex;
     flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0 8px 8px;
+    border: 1px solid var(--background-main);
+    border-radius: var(--border-radius);
+    background: var(--background-main);
+}
+
+.controls legend {
+    float: left;
+    width: 100%;
+    padding: 8px 0;
+    margin-bottom: 4px;
+    border-bottom: thin solid var(--text);
+}
+
+.controls label {
+    padding-top: 4px;
+}
+
+.controls select {
+    width: 100%;
+    min-width: 12ch;
+    max-width: none;
+    margin: 0;
+    padding: 4px;
+    font: inherit;
+    overflow-y: auto;
+    background: transparent;
+    border-color: var(--border);
+    border-radius: var(--highlight-border-radius);
+    box-shadow: none;
+}
+
+.controls select:hover,
+.controls select:focus {
+    border-color: var(--focus-highlight);
+    outline: none;
+}
+
+.controls option {
+    padding: 4px 8px;
+    border-radius: 4px;
+}
+
+.controls option:checked {
+    background: linear-gradient(var(--focus-highlight), var(--focus-highlight));
+    color: var(--text);
 }
 
 table.pvtTable {

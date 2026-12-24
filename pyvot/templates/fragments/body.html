@@ -1,8 +1,10 @@
-<div style="display: flex" id="target">
+<main class="pivot" id="target">
     {% include "fragments/controls.html" %}
 
     {% if col_labels or row_labels %}
-    {% include "fragments/table.html" %}
+    <div class="grid">
+        {% include "fragments/table.html" %}
+    </div>
     {% endif %}
 
-</div>
+</main>

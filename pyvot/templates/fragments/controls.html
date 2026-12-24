@@ -1,8 +1,8 @@
-<form hx-trigger="change" hx-post="{{ url_for('table') }}" hx-target="#target" hx-swap="outerHTML">
+<form class="controls" hx-trigger="change" hx-post="{{ url_for('table') }}" hx-target="#target" hx-swap="outerHTML">
     <fieldset autocomplete="off">
         <legend>Controls</legend>
         <label for="rows">Rows</label>
-        <select multiple name="rows">
+        <select multiple id="rows" name="rows" size="{{ rows|length + dimension_options|length }}">
             {% for row in rows %}
             <option selected value="{{ row }}">{{ row }}</option>
             {% endfor %}
@@ -10,9 +10,8 @@
             <option value="{{ item }}">{{ item }}</option>
             {% endfor %}
         </select>
-        <hr />
         <label for="cols">Cols</label>
-        <select multiple name="cols">
+        <select multiple id="cols" name="cols" size="{{ cols|length + dimension_options|length }}">
             {% for col in cols %}
             <option selected value="{{ col }}">{{ col }}</option>
             {% endfor %}
@@ -20,9 +19,8 @@
             <option value="{{ item }}">{{ item }}</option>
             {% endfor %}
         </select>
-        <hr />
         <label for="measures">Measures</label>
-        <select multiple name="measures">
+        <select multiple id="measures" name="measures" size="{{ measures|length + measure_options|length }}">
             {% for measure in measures %}
             <option selected value="{{ measure }}">{{ measure }}</option>
             {% endfor %}
