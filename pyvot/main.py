@@ -1,34 +1,31 @@
 from collections.abc import Generator
+from pathlib import Path
 from sqlite3 import Connection, Row, connect
 from typing import Annotated
 
 import uvicorn
-from fastapi import Depends, FastAPI, Form, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from pyvot.olap import pivot_table, table_info
+from pyvot.olap import NUMERIC_TYPES, pivot_table, table_info
+
+HERE = Path(__file__).parent
+TABLE = "house_precinct_general"
+DEFAULT_VIEW = (["state"], ["party_simplified"], ["votes"])
 
 app = FastAPI()
-app.mount("/static", StaticFiles(directory="pyvot/static", html=True), name="static")
+app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(
     env=Environment(
-        loader=FileSystemLoader("pyvot/templates"),
+        loader=FileSystemLoader(HERE / "templates"),
         autoescape=select_autoescape(),
         trim_blocks=True,
         lstrip_blocks=True,
     )
 )
-
-
-@app.exception_handler(RequestValidationError)
-async def validation_exception_handler(request: Request, exc: Exception):
-    print(await request.form())
-    print(exc)
-    return PlainTextResponse("", status_code=400)
 
 
 def _connect() -> Generator[Connection, None, None]:
@@ -45,27 +42,29 @@ def _template_response(
     conn: Connection,
     template_name: str,
 ) -> HTMLResponse:
+    info = table_info(conn=conn, table=TABLE)
+    try:
+        pivot = pivot_table(
+            conn=conn,
+            table=TABLE,
+            rows=rows,
+            cols=cols,
+            measures=dict.fromkeys(measures, sum),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     context = {
         "rows": rows,
         "cols": cols,
         "measures": measures,
-        "rest": sorted(
-            {
-                item["name"]
-                for item in table_info(conn=conn, table="house_precinct_general")
-                if item["type"] == "TEXT"
-            }.difference(rows + cols + measures)
+        "dimension_options": sorted(
+            {item["name"] for item in info if item["type"] == "TEXT"} - set(rows + cols)
         ),
-        **(
-            pivot_table(
-                conn=conn,
-                table="house_precinct_general",
-                rows=rows,
-                cols=cols,
-                measures=dict.fromkeys(measures, sum),
-                format="{:d}",
-            )
+        "measure_options": sorted(
+            {item["name"] for item in info if item["type"] in NUMERIC_TYPES}
+            - set(measures)
         ),
+        **pivot,
     }
     return templates.TemplateResponse(request, template_name, context)
 
@@ -73,26 +72,28 @@ def _template_response(
 @app.get("/", response_class=HTMLResponse)
 async def root(
     request: Request,
-    rows: Annotated[list[str], Form()],
-    cols: Annotated[list[str], Form()],
-    measures: Annotated[list[str], Form()],
     conn: Annotated[Connection, Depends(_connect)],
+    rows: Annotated[list[str] | None, Query()] = None,
+    cols: Annotated[list[str] | None, Query()] = None,
+    measures: Annotated[list[str] | None, Query()] = None,
 ):
+    if rows is None and cols is None and measures is None:
+        rows, cols, measures = DEFAULT_VIEW
     return _template_response(
-        request, rows, cols, measures or ["Votes"], conn, "index.html"
+        request, rows or [], cols or [], measures or [], conn, "index.html"
     )
 
 
 @app.post("/table", response_class=HTMLResponse)
 async def table(
     request: Request,
-    rows: Annotated[list[str], Form()],
-    cols: Annotated[list[str], Form()],
-    measures: Annotated[list[str], Form()],
     conn: Annotated[Connection, Depends(_connect)],
+    rows: Annotated[list[str] | None, Form()] = None,
+    cols: Annotated[list[str] | None, Form()] = None,
+    measures: Annotated[list[str] | None, Form()] = None,
 ):
     return _template_response(
-        request, rows, cols, measures, conn, "fragments/body.html"
+        request, rows or [], cols or [], measures or [], conn, "fragments/body.html"
     )
 
 
@@ -101,4 +102,4 @@ def start(name: str = "pyvot.main:app"):
 
 
 if __name__ == "__main__":
-    start("main:app")
+    start()

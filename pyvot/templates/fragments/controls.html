@@ -6,7 +6,7 @@
             {% for row in rows %}
             <option selected value="{{ row }}">{{ row }}</option>
             {% endfor %}
-            {% for item in rest %}
+            {% for item in dimension_options %}
             <option value="{{ item }}">{{ item }}</option>
             {% endfor %}
         </select>
@@ -16,7 +16,7 @@
             {% for col in cols %}
             <option selected value="{{ col }}">{{ col }}</option>
             {% endfor %}
-            {% for item in rest %}
+            {% for item in dimension_options %}
             <option value="{{ item }}">{{ item }}</option>
             {% endfor %}
         </select>
@@ -26,7 +26,7 @@
             {% for measure in measures %}
             <option selected value="{{ measure }}">{{ measure }}</option>
             {% endfor %}
-            {% for item in rest %}
+            {% for item in measure_options %}
             <option value="{{ item }}">{{ item }}</option>
             {% endfor %}
         </select>

@@ -1,105 +1,103 @@
-from bisect import bisect
 from collections.abc import Callable
 from itertools import groupby
-from operator import itemgetter
 from sqlite3 import Connection, Row
-from typing import cast
 
 from jinja2 import DictLoader, Environment
 
-type OneOrMore = str | tuple[str, ...]
+NUMERIC_TYPES = frozenset({"INTEGER", "REAL"})
 
 _ENV = Environment(
     trim_blocks=True,
     lstrip_blocks=True,
     loader=DictLoader(
         {
-            "table_info": "PRAGMA table_info('{{ table }}')",
+            "table_info": "PRAGMA table_info({{ table|ident }})",
             "query": """
             {% set comma = ", " %}
             SELECT
-                {{ dimensions|join(comma) }},
+                {% for dimension in dimensions %}
+                {{ dimension|ident }},
+                {% endfor %}
                 {% set outer = joiner(comma) %}
                 {% for measure, aggfunc in measures.items() %}
-                {{ outer() }}{{ aggfunc.__name__|default(aggfunc) }}({{ measure }}) AS {{ measure }}
+                {{ outer() }}{{ aggfunc.__name__ }}({{ measure|ident }}) AS {{ measure|ident }}
                 {% endfor %}
             FROM (
                 SELECT
-                    {% set inner = joiner(comma) %}
                     {% for dimension in dimensions %}
-                    {{ inner() }}IFNULL(NULLIF({{ dimension }}, ''), 'OTHER') AS {{ dimension }}
+                    IFNULL(NULLIF({{ dimension|ident }}, ''), 'OTHER') AS {{ dimension|ident }},
                     {% endfor %}
-                    {{ inner() }}{{ measures|join(comma) }}
-                FROM {{ table }}
+                    {% set inner = joiner(comma) %}
+                    {% for measure in measures %}
+                    {{ inner() }}{{ measure|ident }}
+                    {% endfor %}
+                FROM {{ table|ident }}
             ) AS t
-            GROUP BY {{ dimensions|join(comma) }}
-            ORDER BY {{ dimensions|join(comma) }}
+            {% if dimensions %}
+            GROUP BY {% for d in dimensions %}{{ d|ident }}{{ comma if not loop.last }}{% endfor %}
+            ORDER BY {% for d in dimensions %}{{ d|ident }}{{ comma if not loop.last }}{% endfor %}
+            {% endif %}
             """,
         }
     ),
 )
+# Names are validated against PRAGMA table_info before use; quoting is a second line of defense.
+_ENV.filters["ident"] = lambda name: '"' + str(name).replace('"', '""') + '"'
 
 
 def table_info(conn: Connection, table: str) -> list[Row]:
     return conn.execute(_ENV.get_template("table_info").render(table=table)).fetchall()
 
 
+type Key = tuple[str, ...]
+
+
 def _pivot(
     items: list[Row],
     measures: dict[str, Callable],
-    get_row_key: Callable[[Row], OneOrMore],
-    get_col_key: Callable[[Row], tuple[str, ...]],
-) -> tuple[list[OneOrMore], list[OneOrMore], list[list[float | None]]]:
-    row_keys: list[OneOrMore] = []
-    col_keys: list[OneOrMore] = []
-    values: list[list[float | None]] = []
-    last: list[float | None] = []
+    rows: list[str],
+    cols: list[str],
+) -> tuple[list[Key], list[Key], list[list[float | None]]]:
+    prefix_measure = len(measures) > 1 or not cols
+    row_keys: dict[Key, None] = {}
+    col_keys: set[Key] = set()
+    cells: dict[tuple[Key, Key], float | None] = {}
     for item in items:
-        row_key = get_row_key(item)
-        if not row_keys or row_key != row_keys[-1]:
-            row_keys.append(row_key)
-            last = []
-            values.append(last)
-
+        row_key = tuple(item[name] for name in rows)
+        col_key = tuple(item[name] for name in cols)
+        row_keys.setdefault(row_key)
         for measure in measures:
-            col_key = get_col_key(item)
-            if len(measures) > 1 or col_key == ():
-                col_key = (measure,) + col_key
-            index = bisect(col_keys, col_key)
-            if not index or col_key != col_keys[index - 1]:
-                col_keys.insert(index, col_key)
-                for value in values[:-1]:
-                    value.insert(index, None)
-            else:
-                index -= 1
+            key = (measure, *col_key) if prefix_measure else col_key
+            col_keys.add(key)
+            cells[row_key, key] = item[measure]
 
-            last.extend([None] * (index - len(last)))
-            last.append(item[measure])
-
-    return row_keys, col_keys, values
+    sorted_cols = sorted(col_keys)
+    return (
+        list(row_keys),
+        sorted_cols,
+        [[cells.get((r, c)) for c in sorted_cols] for r in row_keys],
+    )
 
 
-def _ensure_tuples(items: list[OneOrMore]) -> list[tuple[str, ...]]:
-    return [item if isinstance(item, tuple) else (item,) for item in items]
+def _compress(names: list[str], keys: list[Key], span_name: str) -> dict:
+    """Header cells per level; repeated labels collapse into one spanning cell."""
+    levels = {}
+    for depth, name in enumerate(names):
+        cells: list[dict | None] = []
+        for prefix, group in groupby(key[: depth + 1] for key in keys):
+            span = sum(1 for _ in group)
+            cells.append({span_name: span, "value": prefix[-1].title()})
+            cells.extend([None] * (span - 1))
+        levels[name.title()] = cells
+    return levels
 
 
-def _compress(names: list[str], keys: list[tuple[str, ...]], span_name: str):
-    return {
-        name.title(): [
-            item
-            for label in [
-                {
-                    span_name: sum(1 for _ in group),
-                    "value": cast(
-                        str, key[-1] if isinstance(key, tuple) else key
-                    ).title(),
-                }
-                for key, group in groupby(keys, itemgetter(*range(depth + 1)))
-            ]
-            for item in [label] + [None] * (label[span_name] - 1)  # type: ignore
-        ]
-        for depth, name in enumerate(names)
-    }
+def _format(value: float | None) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, int):
+        return f"{value:,d}"
+    return f"{value:,.2f}"
 
 
 def pivot_table(
@@ -108,44 +106,33 @@ def pivot_table(
     rows: list[str],
     cols: list[str],
     measures: dict[str, Callable],
-    format: str = "{:.2f}",
 ) -> dict:
-    if not rows:
+    info = table_info(conn=conn, table=table)
+    if not info:
+        raise ValueError(f"unknown table {table!r}")
+    dimensions = {item["name"] for item in info if item["type"] == "TEXT"}
+    numeric = {item["name"] for item in info if item["type"] in NUMERIC_TYPES}
+    if unknown := set(rows + cols) - dimensions:
+        raise ValueError(f"unknown dimensions {sorted(unknown)}")
+    if unknown := set(measures) - numeric:
+        raise ValueError(f"unknown measures {sorted(unknown)}")
+
+    if not rows or not measures:
         return {"col_labels": {}, "row_labels": {}, "values": []}
 
     query = _ENV.get_template("query").render(
-        table=table,
-        dimensions=rows + cols,
-        measures=measures,
+        table=table, dimensions=rows + cols, measures=measures
     )
-    res = conn.execute(query)
-    items = res.fetchall()
-    row_labels, col_labels, values = _pivot(
-        items,
-        measures,
-        cast(
-            Callable[[Row], str | tuple[str, ...]],
-            itemgetter(*rows) if rows else lambda _: "Total",
-        ),
-        cast(
-            Callable[[Row], tuple[str, ...]],
-            itemgetter(*cols) if cols else lambda _: (),
-        ),
+    row_keys, col_keys, values = _pivot(
+        conn.execute(query).fetchall(), measures, rows, cols
     )
-    formatter = format.format
+    col_names = (["measure"] if len(measures) > 1 or not cols else []) + cols
 
     return {
-        "col_labels": _compress(
-            cols or ["Vote"], _ensure_tuples(col_labels), "colspan"
-        ),
-        "row_labels": _compress(
-            rows or ["Vote"], _ensure_tuples(row_labels or ["Total"]), "rowspan"
-        ),
+        "col_labels": _compress(col_names, col_keys, "colspan"),
+        "row_labels": _compress(rows, row_keys, "rowspan"),
         "values": [
-            [
-                {"value": value, "formatted": "" if value is None else formatter(value)}
-                for value in row
-            ]
+            [{"value": value, "formatted": _format(value)} for value in row]
             for row in values
         ],
     }
@@ -163,7 +150,6 @@ if __name__ == "__main__":
                 table="house_precinct_general",
                 rows=["state"],
                 cols=["party_simplified"],
-                measures={"Votes": sum},
-                format="{:d}",
+                measures={"votes": sum},
             )
         )
