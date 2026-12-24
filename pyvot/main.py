@@ -3,7 +3,6 @@ from pathlib import Path
 from sqlite3 import Connection, Row, connect
 from typing import Annotated
 
-import uvicorn
 from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -98,6 +97,8 @@ async def table(
 
 
 def start(name: str = "pyvot.main:app"):
+    import uvicorn
+
     uvicorn.run(name, host="0.0.0.0", port=8001, reload=True)
 
 

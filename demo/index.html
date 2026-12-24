@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>pyvot demo</title>
+    <style>
+        html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+        #status { padding: 2rem; }
+        iframe { display: none; border: 0; width: 100%; height: 100%; }
+    </style>
+</head>
+<body>
+    <p id="status">Starting Python in your browser with Pyodide&hellip;</p>
+    <iframe title="pyvot"></iframe>
+    <script>
+        // FastAPI runs in a Web Worker; the service worker forwards the app's
+        // HTTP requests here, and we hand them to the worker.
+        const status = document.getElementById("status");
+        const frame = document.querySelector("iframe");
+        const pyodide = new URLSearchParams(location.search).get("pyodide");
+        const worker = new Worker("worker.js" + (pyodide ? "?pyodide=" + encodeURIComponent(pyodide) : ""), { type: "module" });
+        navigator.serviceWorker.onmessage = (event) => worker.postMessage(event.data, event.ports);
+
+        (async () => {
+            if (!("serviceWorker" in navigator)) throw new Error("service workers are unavailable");
+            await navigator.serviceWorker.register("sw.js");
+            await navigator.serviceWorker.ready;
+            const { port1, port2 } = new MessageChannel();
+            const ready = new Promise((resolve) => (port1.onmessage = (event) => resolve(event.data)));
+            worker.postMessage({ type: "ready" }, [port2]);
+            const { error } = await ready;
+            if (error) throw new Error(error);
+            frame.onload = () => { status.remove(); frame.style.display = "block"; };
+            frame.src = "app/";
+        })().catch((error) => (status.textContent = "Failed to start: " + error.message));
+    </script>
+</body>
+</html>

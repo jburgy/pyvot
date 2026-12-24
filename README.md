@@ -8,6 +8,17 @@ in SQLite, so it stays responsive on a few million rows.
 
 The bundled dataset is the MIT Election Lab precinct-level U.S. House results.
 
+## Live demo
+
+[![pyvot demo](docs/demo.png)](https://bur.gy/pyvot/)
+
+**[Try it in your browser →](https://bur.gy/pyvot/)** No server needed:
+the same FastAPI app runs under [Pyodide](https://pyodide.org/) in a Web
+Worker, and a Service Worker routes the page's HTTP requests to it. The demo
+uses a county-level aggregate of the data (~21k rows) to keep the download
+small. The first load fetches Python and its packages (~16 MB), so give it a
+few seconds. (GitHub READMEs can't embed iframes, so this is a link.)
+
 ## Run
 
 Requires [uv](https://docs.astral.sh/uv/).
@@ -26,4 +37,8 @@ The initial view can be set from the URL, e.g.
 uv run pytest
 uv run ty check
 uvx ruff check
+uv run scripts/build_demo.py  # build the Pyodide demo into _site/
 ```
+
+To try the demo locally, serve `_site/` over HTTP (Service Workers need
+`http://localhost` or HTTPS), e.g. `python -m http.server -d _site`.
