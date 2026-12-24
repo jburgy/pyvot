@@ -1,5 +1,6 @@
+from collections.abc import Generator
 from sqlite3 import Connection, Row, connect
-from typing import Generator
+from typing import Annotated
 
 import uvicorn
 from fastapi import Depends, FastAPI, Form, Request
@@ -27,7 +28,7 @@ templates = Jinja2Templates(
 async def validation_exception_handler(request: Request, exc: Exception):
     print(await request.form())
     print(exc)
-    return PlainTextResponse(str(), status_code=400)
+    return PlainTextResponse("", status_code=400)
 
 
 def _connect() -> Generator[Connection, None, None]:
@@ -49,11 +50,11 @@ def _template_response(
         "cols": cols,
         "measures": measures,
         "rest": sorted(
-            set(
+            {
                 item["name"]
                 for item in table_info(conn=conn, table="house_precinct_general")
                 if item["type"] == "TEXT"
-            ).difference(rows + cols + measures)
+            }.difference(rows + cols + measures)
         ),
         **(
             pivot_table(
@@ -72,10 +73,10 @@ def _template_response(
 @app.get("/", response_class=HTMLResponse)
 async def root(
     request: Request,
-    rows: list = Form(...),
-    cols: list = Form(...),
-    measures: list = Form(...),
-    conn: Connection = Depends(_connect),
+    rows: Annotated[list[str], Form()],
+    cols: Annotated[list[str], Form()],
+    measures: Annotated[list[str], Form()],
+    conn: Annotated[Connection, Depends(_connect)],
 ):
     return _template_response(
         request, rows, cols, measures or ["Votes"], conn, "index.html"
@@ -85,10 +86,10 @@ async def root(
 @app.post("/table", response_class=HTMLResponse)
 async def table(
     request: Request,
-    rows: list = Form(...),
-    cols: list = Form(...),
-    measures: list = Form(...),
-    conn: Connection = Depends(_connect),
+    rows: Annotated[list[str], Form()],
+    cols: Annotated[list[str], Form()],
+    measures: Annotated[list[str], Form()],
+    conn: Annotated[Connection, Depends(_connect)],
 ):
     return _template_response(
         request, rows, cols, measures, conn, "fragments/body.html"

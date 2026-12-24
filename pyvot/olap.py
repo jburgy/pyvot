@@ -1,12 +1,13 @@
 from bisect import bisect
+from collections.abc import Callable
 from itertools import groupby
 from operator import itemgetter
 from sqlite3 import Connection, Row
-from typing import Callable, Optional, Union, cast
+from typing import cast
 
 from jinja2 import DictLoader, Environment
 
-one_or_more = Union[str, tuple[str, ...]]
+type OneOrMore = str | tuple[str, ...]
 
 _ENV = Environment(
     trim_blocks=True,
@@ -46,13 +47,13 @@ def table_info(conn: Connection, table: str) -> list[Row]:
 def _pivot(
     items: list[Row],
     measures: dict[str, Callable],
-    get_row_key: Callable[[Row], one_or_more],
+    get_row_key: Callable[[Row], OneOrMore],
     get_col_key: Callable[[Row], tuple[str, ...]],
-) -> tuple[list[one_or_more], list[one_or_more], list[list[Optional[float]]]]:
-    row_keys: list[one_or_more] = []
-    col_keys: list[one_or_more] = []
-    values: list[list[Optional[float]]] = []
-    last: list[Optional[float]] = []
+) -> tuple[list[OneOrMore], list[OneOrMore], list[list[float | None]]]:
+    row_keys: list[OneOrMore] = []
+    col_keys: list[OneOrMore] = []
+    values: list[list[float | None]] = []
+    last: list[float | None] = []
     for item in items:
         row_key = get_row_key(item)
         if not row_keys or row_key != row_keys[-1]:
@@ -78,7 +79,7 @@ def _pivot(
     return row_keys, col_keys, values
 
 
-def _ensure_tuples(items: list[one_or_more]) -> list[tuple[str, ...]]:
+def _ensure_tuples(items: list[OneOrMore]) -> list[tuple[str, ...]]:
     return [item if isinstance(item, tuple) else (item,) for item in items]
 
 
@@ -89,7 +90,9 @@ def _compress(names: list[str], keys: list[tuple[str, ...]], span_name: str):
             for label in [
                 {
                     span_name: sum(1 for _ in group),
-                    "value": cast(str, key[-1] if isinstance(key, tuple) else key).title(),
+                    "value": cast(
+                        str, key[-1] if isinstance(key, tuple) else key
+                    ).title(),
                 }
                 for key, group in groupby(keys, itemgetter(*range(depth + 1)))
             ]
@@ -120,8 +123,14 @@ def pivot_table(
     row_labels, col_labels, values = _pivot(
         items,
         measures,
-        cast(Callable[[Row], Union[str, tuple[str, ...]]], itemgetter(*rows) if rows else lambda _: "Total"),
-        cast(Callable[[Row], tuple[str, ...]], itemgetter(*cols) if cols else lambda _: ()),
+        cast(
+            Callable[[Row], str | tuple[str, ...]],
+            itemgetter(*rows) if rows else lambda _: "Total",
+        ),
+        cast(
+            Callable[[Row], tuple[str, ...]],
+            itemgetter(*cols) if cols else lambda _: (),
+        ),
     )
     formatter = format.format
 
