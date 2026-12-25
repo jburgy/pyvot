@@ -1,6 +1,6 @@
 from collections.abc import Generator
 from pathlib import Path
-from sqlite3 import Connection, Row, connect
+from sqlite3 import Connection, OperationalError, Row, connect
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request
@@ -13,6 +13,7 @@ from pyvot.olap import NUMERIC_TYPES, pivot_table, table_info
 
 HERE = Path(__file__).parent
 TABLE = "house_precinct_general"
+DATABASE = "elections.db"
 DEFAULT_VIEW = (["state"], ["party_simplified"], ["votes"])
 
 app = FastAPI()
@@ -28,8 +29,13 @@ templates = Jinja2Templates(
 
 
 def _connect() -> Generator[Connection, None, None]:
-    with connect("elections.db", check_same_thread=False) as conn:
-        conn.row_factory = Row
+    # read-only so that a missing database is an error rather than a new empty file
+    try:
+        conn = connect(f"file:{DATABASE}?mode=ro", uri=True, check_same_thread=False)
+    except OperationalError as exc:
+        raise HTTPException(status_code=503, detail="database unavailable") from exc
+    conn.row_factory = Row
+    with conn:
         yield conn
 
 

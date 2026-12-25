@@ -113,3 +113,16 @@ def test_table_rejects_injection(client):
         "/table", data={"rows": "(SELECT sqlite_version())", "measures": "votes"}
     )
     assert response.status_code == 400
+
+
+def test_missing_database_is_unavailable_and_not_created(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    response = TestClient(app).get("/")
+    assert response.status_code == 503
+    assert not (tmp_path / "elections.db").exists()
+
+
+def test_existing_database_is_served(db_path, monkeypatch):
+    monkeypatch.chdir(db_path.parent)
+    monkeypatch.setattr("pyvot.main.DATABASE", db_path.name)
+    assert TestClient(app).get("/").status_code == 200
